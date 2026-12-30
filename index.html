@@ -49,8 +49,7 @@ const COLORS=['#047857','#2563eb','#d97706','#9333ea','#db2777','#0891b2','#65a3
 function avatar(m){let i=[...m.name].reduce((s,c)=>s+c.charCodeAt(0),0)%COLORS.length;return `<div class="avatar" style="background:${COLORS[i]}">${esc(initials(m.name))}</div>`}
 function hashCode(s){let h=0;for(let i=0;i<s.length;i++){h=((h<<5)-h+s.charCodeAt(i))|0}return 'h'+Math.abs(h)}
 const PREMIUM_HASHES=[];
-</script>
-if(id)currentId=id;render();window.scrollTo(0,0)}
+function show(p,id){page=p;if(id)currentId=id;render();window.scrollTo(0,0)}
 function render(){
  $('appTitle').textContent='🤝 '+(DB.settings.chama||'Chama Book');
  if(DB.settings.pin&&!unlocked){$('nav').innerHTML='';$('view').innerHTML=`<div class="card"><h2>🔒 Locked</h2><input id="pinIn" type="password" inputmode="numeric" placeholder="Enter PIN"><button onclick="unlock()">Unlock</button></div>`;return}
