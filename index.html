@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chama Book</title><link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#064e3b">
+<style>
+*{box-sizing:border-box;font-family:system-ui,sans-serif}
+body{margin:0;background:#f3f6f3;color:#12251c;padding-bottom:84px}
+header{background:linear-gradient(135deg,#064e3b,#047857);color:#fff;padding:20px 16px;border-radius:0 0 24px 24px}
+header h1{margin:0;font-size:26px}header p{margin:4px 0 0;color:#fde68a}
+main{padding:14px;max-width:640px;margin:auto}
+.card{background:#fff;border-radius:18px;padding:16px;margin:12px 0;box-shadow:0 2px 10px #0001}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:#ecfdf5;border-radius:16px;padding:14px}.stat b{font-size:20px;display:block;color:#064e3b}
+input,select,button{width:100%;padding:14px;margin:6px 0;border-radius:12px;border:1px solid #cbd5d1;font-size:16px}
+button{background:#047857;color:#fff;border:0;font-weight:700;cursor:pointer}
+button.gold{background:#d97706}button.red{background:#dc2626}button.alt{background:#e5e7eb;color:#111}button.blue{background:#2563eb}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.member{display:flex;gap:12px;align-items:center;background:#fff;border-radius:16px;padding:13px;margin:9px 0;box-shadow:0 2px 8px #0001;cursor:pointer}
+.avatar{width:48px;height:48px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;flex-shrink:0}
+.grow{flex:1}.over{color:#dc2626}.ok{color:#047857}.goldt{color:#d97706;font-weight:700}
+small{color:#64748b}.big{font-size:32px;font-weight:800;color:#064e3b}
+.bar{height:14px;background:#e5e7eb;border-radius:99px;overflow:hidden}.bar div{height:100%;background:linear-gradient(90deg,#047857,#f59e0b)}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;display:flex;border-top:1px solid #ddd;padding:6px;z-index:9}
+nav button{background:none;color:#475569;font-size:12px;padding:8px 2px;margin:0}nav button.on{color:#047857}
+label{font-size:13px;font-weight:700;color:#475569}
+</style></head><body>
+<header><h1 id="appTitle">🤝 Chama Book</h1><p id="appSub">Savings • Loans • Payouts</p></header>
+<main id="view"></main>
+<nav id="nav"></nav>
+<script>
+let DB=JSON.parse(localStorage.getItem('chamaBook')||'null')||{members:[],meetings:[],payoutOrder:[],settings:{chama:"",payType:"phone",payNumber:"",payAccount:"",contribution:500,interest:10,goal:0,nextMeeting:"",pin:"",premiumUntil:"",usedCodes:[],lastBackup:""}};
+let page='home',currentId=null,unlocked=false;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'KES '+Number(n||0).toLocaleString();
+const today=()=>new Date().toISOString().slice(0,10);
+const addDays=(d,n)=>{let x=new Date(d);x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)};
+const norm=p=>{p=String(p).replace(/\D/g,'');if(p.startsWith('0'))p='254'+p.slice(1);if(p.startsWith('7')||p.startsWith('1'))p='254'+p;return p};
+const validPhone=p=>/^254[17]\d{8}$/.test(norm(p));
+function save(){localStorage.setItem('chamaBook',JSON.stringify(DB))}
+function isPremium(){return DB.settings.premiumUntil>=today()}
+function getMember(id){return DB.members.find(m=>m.id==(id||currentId))}
+function sum(m,type){return m.txns.filter(t=>t.type==type).reduce((s,t)=>s+t.amount,0)}
+function loanBal(m){return sum(m,'loan')-sum(m,'repay')}
+function fineBal(m){return sum(m,'fine')-sum(m,'finepay')}
+function initials(n){return n.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}
+const COLORS=['#047857','#2563eb','#d97706','#9333ea','#db2777','#0891b2','#65a30d'];
+function avatar(m){let i=[...m.name].reduce((s,c)=>s+c.charCodeAt(0),0)%COLORS.length;return `<div class="avatar" style="background:${COLORS[i]}">${esc(initials(m.name))}</div>`}
+function hashCode(s){let h=0;for(let i=0;i<s.length;i++){h=((h<<5)-h+s.charCodeAt(i))|0}return 'h'+Math.abs(h)}
+const PREMIUM_HASHES=[];
+</script>
+function show(p,id){page=p;if(id)currentId=id;render();window.scrollTo(0,0)}
+function render(){
+ $('appTitle').textContent='🤝 '+(DB.settings.chama||'Chama Book');
+ if(DB.settings.pin&&!unlocked){$('nav').innerHTML='';$('view').innerHTML=`<div class="card"><h2>🔒 Locked</h2><input id="pinIn" type="password" inputmode="numeric" placeholder="Enter PIN"><button onclick="unlock()">Unlock</button></div>`;return}
+ let tabs=[['home','🏠<br>Home'],['members','👥<br>Members'],['meeting','📋<br>Meeting'],['loans','💸<br>Loans'],['more','⚙️<br>More']];
+ $('nav').innerHTML=tabs.map(t=>`<button class="${page==t[0]?'on':''}" onclick="show('${t[0]}')">${t[1]}</button>`).join('');
+ ({home:renderHome,members:renderMembers,meeting:renderMeeting,loans:renderLoans,more:renderMore,member:renderMember}[page]||renderHome)();
+}
+function unlock(){if($('pinIn').value===DB.settings.pin){unlocked=true;render()}else alert('Wrong PIN')}
+function expected(m){return DB.settings.contribution*DB.meetings.length}
+function behind(m){return Math.max(0,expected(m)-sum(m,'contrib'))}
+function nextPayout(){return DB.payoutOrder.map(id=>getMember(id)).find(m=>m&&!m.txns.some(t=>t.type=='payout'))}
+function memberRow(m){
+ let b=behind(m),l=loanBal(m),top=topSaver();
+ return `<div class="member" onclick="show('member','${m.id}')">${avatar(m)}<div class="grow"><b>${esc(m.name)} ${top&&top.id==m.id?'🏆':''}</b><br><small>Saved ${money(sum(m,'contrib'))}${l>0?' • Loan '+money(l):''}</small></div><b class="${b>0?'over':'ok'}">${b>0?money(b)+' behind':'✅ Paid up'}</b></div>`;
+}
+function topSaver(){return [...DB.members].sort((a,b)=>sum(b,'contrib')-sum(a,'contrib'))[0]}
+function renderHome(){
+ let saved=DB.members.reduce((s,m)=>s+sum(m,'contrib'),0);
+ let loans=DB.members.reduce((s,m)=>s+Math.max(0,loanBal(m)),0);
+ let fines=DB.members.reduce((s,m)=>s+Math.max(0,fineBal(m)),0);
+ let behindList=DB.members.filter(m=>behind(m)>0);
+ let np=nextPayout(),goal=DB.settings.goal,pct=goal?Math.min(100,Math.round(saved/goal*100)):0;
+ let days=DB.settings.nextMeeting?Math.ceil((new Date(DB.settings.nextMeeting)-new Date(today()))/864e5):null;
+ $('view').innerHTML=`
+ ${!DB.settings.chama?`<div class="card"><h3>👋 Welcome</h3><p>Set your chama name and M-Pesa details first.</p><button class="gold" onclick="show('more')">Set Up Chama</button></div>`:''}
+ <div class="grid"><div class="stat">Total Saved<b>${money(saved)}</b></div><div class="stat">Loans Out<b>${money(loans)}</b></div>
+ <div class="stat">Fines Unpaid<b>${money(fines)}</b></div><div class="stat">Members<b>${DB.members.length}</b></div></div>
+ ${goal?`<div class="card"><b>🎯 Goal: ${money(goal)} (${pct}%)</b><div class="bar"><div style="width:${pct}%"></div></div></div>`:''}
+ <div class="card"><b>📅 Next Meeting</b><p>${DB.settings.nextMeeting?DB.settings.nextMeeting+(days>=0?' • in '+days+' day(s)':' • passed'):'Not set, add it in More'}</p>
+ <b>💰 Next Payout</b><p class="goldt">${np?esc(np.name):'No payout order yet'}</p></div>
+ <h3>Behind on Contributions (${behindList.length})</h3>
+ ${behindList.map(memberRow).join('')||'<div class="card">✅ Everyone is paid up</div>'}
+ ${isPremium()?'':'<small>Free plan: '+DB.members.length+'/7 members</small>'}`;
+}
+function renderMembers(){
+ $('view').innerHTML=`<div class="card"><h3>Add Member</h3><input id="mname" placeholder="Full name"><input id="mphone" placeholder="Phone e.g. 0712345678" inputmode="tel"><button onclick="addMember()">+ Add Member</button></div>
+ <input id="search" placeholder="🔍 Search name or phone" oninput="filterMembers()"><div id="mlist">${DB.members.map(memberRow).join('')||'<div class="card">No members yet</div>'}</div>`;
+}
+function filterMembers(){let q=$('search').value.toLowerCase();$('mlist').innerHTML=DB.members.filter(m=>(m.name+m.phone).toLowerCase().includes(q)).map(memberRow).join('')||'<div class="card">Not found</div>'}
+function addMember(){
+ let name=$('mname').value.trim(),phone=$('mphone').value.trim();
+ if(!name||!validPhone(phone))return alert('Enter name and valid phone');
+ if(DB.members.some(m=>norm(m.phone)==norm(phone)))return alert('That phone is already a member');
+ if(!isPremium()&&DB.members.length>=7)return alert('Free limit reached. Activate Premium in More.');
+ let m={id:Date.now()+'',name,phone,txns:[]};DB.members.push(m);DB.payoutOrder.push(m.id);save();render();
+}
+function renderMeeting(){
+ $('view').innerHTML=`<div class="card"><h3>📋 Meeting Today</h3><p>Contribution: <b>${money(DB.settings.contribution)}</b>. Tick who paid, edit amount if they paid half.</p>
+ ${DB.members.map(m=>`<div class="row" style="align-items:center"><label style="flex:2"><input type="checkbox" id="paid_${m.id}" style="width:auto"> ${esc(m.name)}</label><input id="amt_${m.id}" type="number" value="${DB.settings.contribution}"></div>`).join('')||'Add members first'}
+ <button class="gold" onclick="saveMeeting()">Save Meeting</button></div>
+ <div class="card"><h3>Past Meetings</h3>${[...DB.meetings].reverse().map(x=>`<p><b>${x.date}</b> • Collected ${money(x.collected)} • ${x.present.length} paid</p>`).join('')||'No meetings yet'}</div>`;
+}
+function saveMeeting(){
+ if(!DB.members.length)return alert('Add members first');
+ if(DB.meetings.some(x=>x.date==today())&&!confirm('A meeting was already saved today. Save another?'))return;
+ let present=[],collected=0;
+ DB.members.forEach(m=>{if($('paid_'+m.id).checked){let a=Number($('amt_'+m.id).value)||0;if(a>0){m.txns.push({id:Date.now()+m.id,type:'contrib',amount:a,date:today(),note:'Meeting',edited:false});present.push(m.id);collected+=a}}});
+ DB.meetings.push({id:Date.now()+'',date:today(),present,collected});save();
+ let missed=DB.members.filter(m=>!present.includes(m.id)).map(m=>m.name);
+ let np=nextPayout();
+ let msg='Hello everyone, '+(DB.settings.chama||'our chama')+' meeting summary '+today()+'.\nCollected: '+money(collected)+'\nPaid: '+present.length+'/'+DB.members.length+(missed.length?'\nMissed: '+missed.join(', '):'')+(np?'\nNext payout: '+np.name:'')+'\nThank you.';
+ render();if(confirm('Meeting saved. Share summary on WhatsApp?'))window.open('https://wa.me/?text='+encodeURIComponent(msg));
+}
+function payText(m){
+ let s=DB.settings;
+ if(s.payType=='till')return 'Pay via M-Pesa Till Number (Buy Goods): '+s.payNumber;
+ if(s.payType=='paybill')return 'Pay via M-Pesa Paybill: '+s.payNumber+', Account: '+(s.payAccount?s.payAccount:m.name.toUpperCase());
+ return 'Pay via M-Pesa to: '+s.payNumber;
+}
+function setupReady(){
+ if(!DB.settings.chama||!DB.settings.payNumber){alert('Set chama name and M-Pesa details in More first');show('more');return false}
+ return true;
+}
+function wa(phone,msg){window.open('https://wa.me/'+norm(phone)+'?text='+encodeURIComponent(msg))}
+const TYPE_LABEL={contrib:'Contribution',loan:'Loan Given',repay:'Loan Repayment',fine:'Fine',finepay:'Fine Paid',payout:'Payout Received'};
+function renderMember(){
+ let m=getMember();if(!m)return show('members');
+ $('view').innerHTML=`<button class="alt" onclick="show('members')">← Back</button>
+ <div class="card"><div class="member" style="box-shadow:none;padding:0">${avatar(m)}<div class="grow"><h2 style="margin:0">${esc(m.name)}</h2><small>${esc(m.phone)}</small></div></div>
+ <div class="grid"><div class="stat">Saved<b>${money(sum(m,'contrib'))}</b></div><div class="stat">Behind<b class="${behind(m)>0?'over':''}">${money(behind(m))}</b></div>
+ <div class="stat">Loan Balance<b>${money(Math.max(0,loanBal(m)))}</b></div><div class="stat">Fines<b>${money(Math.max(0,fineBal(m)))}</b></div></div>
+ <div class="row"><button class="blue" onclick="location.href='tel:${esc(m.phone)}'">Call</button><button onclick="remind()">Remind</button></div>
+ <button class="gold" onclick="statement()">Send Statement on WhatsApp</button></div>
+ <div class="card"><h3>Record</h3>
+ <select id="ttype"><option value="contrib">Contribution</option><option value="loan">Give Loan</option><option value="repay">Loan Repayment</option><option value="fine">Add Fine</option><option value="finepay">Fine Paid</option><option value="payout">Payout Received</option></select>
+ <input id="tamt" type="number" placeholder="Amount KES"><input id="tnote" placeholder="Note / M-Pesa code (optional)">
+ <label>Due date (for loans)</label><input id="tdue" type="date" value="${addDays(today(),30)}">
+ <button onclick="addTxn()">Save</button>
+ <small>Loan interest is ${DB.settings.interest}%. Example: loan 10,000, enter repayment total ${money(10000*(1+DB.settings.interest/100))} as they repay.</small></div>
+ <div class="card"><h3>History</h3>
+ ${[...m.txns].reverse().map(t=>`<div style="border-bottom:1px solid #eee;padding:10px 0"><b>${TYPE_LABEL[t.type]||t.type}: ${money(t.amount)}</b><br><small>${t.date}${t.due?' • Due '+t.due:''}${t.note?' • '+esc(t.note):''}${t.edited?' • edited':''}</small><div class="row"><button class="alt" onclick="editTxn('${t.id}')">Edit</button><button class="alt" onclick="delTxn('${t.id}')">Delete</button></div></div>`).join('')||'No history yet'}
+ </div><button class="red" onclick="delMember()">Delete Member</button>`;
+}
+function addTxn(){
+ let m=getMember(),type=$('ttype').value,amount=Number($('tamt').value);
+ if(!amount||amount<=0)return alert('Enter valid amount');
+ let txn={id:Date.now()+'',type,amount,date:today(),note:$('tnote').value.trim(),due:type=='loan'?$('tdue').value:'',edited:false};
+ m.txns.push(txn);save();render();
+ if(['contrib','repay','finepay'].includes(type)&&confirm('Saved. Send receipt on WhatsApp?'))receipt(txn);
+}
+function editTxn(id){let t=getMember().txns.find(x=>x.id==id),v=prompt('New amount',t.amount);if(v===null)return;v=Number(v);if(!v||v<=0)return alert('Invalid amount');t.amount=v;t.edited=true;save();render()}
+function delTxn(id){if(confirm('Delete this entry?')){let m=getMember();m.txns=m.txns.filter(t=>t.id!=id);save();render()}}
+function delMember(){if(confirm('Delete member and all history?')){DB.members=DB.members.filter(m=>m.id!=currentId);DB.payoutOrder=DB.payoutOrder.filter(id=>id!=currentId);save();show('members')}}
+function remind(){
+ if(!setupReady())return;let m=getMember();
+ let parts=[];if(behind(m)>0)parts.push('contribution balance '+money(behind(m)));
+ if(loanBal(m)>0)parts.push('loan balance '+money(loanBal(m)));
+ if(fineBal(m)>0)parts.push('fine '+money(fineBal(m)));
+ if(!parts.length)return alert(m.name+' owes nothing 🎉');
+ wa(m.phone,'Hello '+m.name+', this is '+DB.settings.chama+'.\nYour '+parts.join(', ')+'.\n'+payText(m)+'\nThank you.');
+}
+function receipt(t){
+ if(!setupReady())return;let m=getMember();
+ wa(m.phone,'Hello '+m.name+', '+DB.settings.chama+' has received your '+TYPE_LABEL[t.type].toLowerCase()+' of '+money(t.amount)+'.\nYour total savings is '+money(sum(m,'contrib'))+'.\nThank you.');
+}
+function statement(){
+ if(!setupReady())return;let m=getMember();
+ let lines=[...m.txns].slice(-10).map(t=>t.date+' '+TYPE_LABEL[t.type]+' '+money(t.amount)).join('\n');
+ wa(m.phone,'Hello '+m.name+', your '+DB.settings.chama+' statement:\nTotal saved: '+money(sum(m,'contrib'))+'\nBehind: '+money(behind(m))+'\nLoan balance: '+money(Math.max(0,loanBal(m)))+'\nFines: '+money(Math.max(0,fineBal(m)))+'\n\nRecent:\n'+(lines||'No entries')+'\nThank you.');
+}
+PREMIUM_HASHES.push('h391376372','h377302838','h1962402455','h187553880','h791894863','h1736506061','h2054880053','h2126435754','h885128427','h359508497','h1107455344','h1716951709','h124996203','h1248961014','h879761251','h27149902','h1669915871','h1252350597','h430988293','h1482137508');
+function renderLoans(){
+ let list=DB.members.filter(m=>loanBal(m)>0);
+ $('view').innerHTML=`<h3>💸 Active Loans</h3>${list.map(m=>{
+  let last=[...m.txns].reverse().find(t=>t.type=='loan');
+  let over=last&&last.due&&last.due<today();
+  return `<div class="member" onclick="show('member','${m.id}')">${avatar(m)}<div class="grow"><b>${esc(m.name)}</b><br><small class="${over?'over':''}">${last&&last.due?'Due '+last.due+(over?' • OVERDUE':''):''}</small></div><b class="over">${money(loanBal(m))}</b></div>`}).join('')||'<div class="card">No active loans 🎉</div>'}
+ <div class="card"><h3>💰 Payout Order</h3>
+ ${DB.payoutOrder.map((id,i)=>{let m=getMember(id);if(!m)return'';let done=m.txns.some(t=>t.type=='payout');
+ return `<div class="row" style="align-items:center"><span style="flex:3">${i+1}. <b>${esc(m.name)}</b> ${done?'✅':''}</span><button class="alt" onclick="movePayout(${i},-1)">↑</button><button class="alt" onclick="movePayout(${i},1)">↓</button></div>`}).join('')||'No members yet'}
+ <small>Use arrows to arrange merry-go-round order. Mark payout on member page.</small></div>`;
+}
+function movePayout(i,d){let j=i+d;if(j<0||j>=DB.payoutOrder.length)return;[DB.payoutOrder[i],DB.payoutOrder[j]]=[DB.payoutOrder[j],DB.payoutOrder[i]];save();render()}
+function sumRange(type,days){let from=new Date();from.setDate(from.getDate()-days);let s=0;DB.members.forEach(m=>m.txns.forEach(t=>{if(t.type==type&&new Date(t.date)>=from)s+=t.amount}));return s}
+function renderMore(){
+ let s=DB.settings;
+ $('view').innerHTML=`
+ <div class="card"><h3>📊 Reports ${isPremium()?'':'🔒 Premium'}</h3>
+ ${isPremium()?`<p>Contributions (30 days): <b>${money(sumRange('contrib',30))}</b></p><p>Loans given (30 days): <b>${money(sumRange('loan',30))}</b></p><p>Loan repayments (30 days): <b>${money(sumRange('repay',30))}</b></p><p>Payouts (30 days): <b>${money(sumRange('payout',30))}</b></p>`:'<p>Reports are Premium. KES 300 for 30 days.</p>'}</div>
+ <div class="card"><h3>⚙️ Chama Settings</h3>
+ <label>Chama name</label><input id="chama" value="${esc(s.chama)}" placeholder="e.g. Upendo Chama">
+ <label>Members pay via</label><select id="payType" onchange="payHint()">
+ <option value="phone" ${s.payType=='phone'?'selected':''}>M-Pesa Personal Number</option>
+ <option value="till" ${s.payType=='till'?'selected':''}>Till Number (Buy Goods)</option>
+ <option value="paybill" ${s.payType=='paybill'?'selected':''}>Paybill</option></select>
+ <label id="payLabel">Number</label><input id="payNumber" value="${esc(s.payNumber)}" inputmode="tel">
+ <label>Paybill Account No. (blank = member name)</label><input id="payAccount" value="${esc(s.payAccount)}">
+ <label>Contribution per meeting (KES)</label><input id="contribution" type="number" value="${s.contribution}">
+ <label>Loan interest %</label><input id="interest" type="number" value="${s.interest}">
+ <label>Savings goal (KES, 0 = none)</label><input id="goal" type="number" value="${s.goal}">
+ <label>Next meeting date</label><input id="nextMeeting" type="date" value="${s.nextMeeting}">
+ <label>PIN (blank = no PIN)</label><input id="pin" type="password" inputmode="numeric" value="${esc(s.pin)}">
+ <label>Confirm PIN</label><input id="pin2" type="password" inputmode="numeric" value="${esc(s.pin)}">
+ <button onclick="saveSettings()">Save Settings</button>
+ <button class="alt" onclick="unlocked=false;render()">🔒 Lock App Now</button></div>
+ <div class="card"><h3>⭐ Premium ${isPremium()?'✅ until '+s.premiumUntil:''}</h3>
+ <p>KES 300 for 30 days. Unlimited members + reports.</p>
+ <p>1. Pay <b>KES 300</b> via M-Pesa to <b>0720060229</b> (Aron Kipkoech)<br>2. WhatsApp screenshot<br>3. Enter activation code</p>
+ <button onclick="window.open('https://wa.me/254713423215?text='+encodeURIComponent('Hello Aron, I have paid KES 300 for Chama Book Premium. My chama is '+(DB.settings.chama||'')+'. Please send my activation code.'))">WhatsApp Aron for Code</button>
+ <input id="code" placeholder="Code e.g. CB-XXXX-XXXX"><button class="gold" onclick="activate()">Activate / Renew</button></div>
+ <div class="card"><h3>💾 Backup</h3><small>${s.lastBackup?'Last backup: '+s.lastBackup:'No backup yet'}</small>
+ <button class="blue" onclick="backup()">Export / Share Backup</button>
+ <label>Restore backup</label><input type="file" accept=".json,application/json" onchange="restore(event)"></div>`;
+ payHint();
+}
+function payHint(){$('payLabel').textContent={phone:'M-Pesa phone number',till:'Till Number',paybill:'Paybill Business Number'}[$('payType').value]}
+function saveSettings(){
+ if($('payType').value=='phone'&&$('payNumber').value.trim()&&!validPhone($('payNumber').value))return alert('Enter valid phone e.g. 0712345678');
+ if($('pin').value.trim()!==$('pin2').value.trim())return alert('PINs do not match');
+ if($('pin').value.trim()&&$('pin').value.trim().length<4)return alert('PIN must be at least 4 numbers');
+ Object.assign(DB.settings,{chama:$('chama').value.trim(),payType:$('payType').value,payNumber:$('payNumber').value.trim(),payAccount:$('payAccount').value.trim(),contribution:Number($('contribution').value)||0,interest:Number($('interest').value)||0,goal:Number($('goal').value)||0,nextMeeting:$('nextMeeting').value,pin:$('pin').value.trim()});
+ save();alert('Saved');render();
+}
+function activate(){
+ let hash=hashCode($('code').value.trim().toUpperCase());
+ if(!PREMIUM_HASHES.includes(hash))return alert('Wrong code');
+ if(DB.settings.usedCodes.includes(hash))return alert('Code already used on this phone');
+ DB.settings.usedCodes.push(hash);
+ DB.settings.premiumUntil=addDays(isPremium()?DB.settings.premiumUntil:today(),30);
+ save();alert('Premium active until '+DB.settings.premiumUntil);render();
+}
+async function backup(){
+ DB.settings.lastBackup=today();save();
+ let file=new File([JSON.stringify(DB)],'chama-backup-'+today()+'.json',{type:'application/json'});
+ if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:'Chama Book Backup'});render();return}catch(e){if(e.name=='AbortError')return}}
+ let a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();render();
+}
+function restore(e){
+ let f=e.target.files[0];if(!f)return;
+ if(!confirm('Restore will REPLACE all current data. Continue?'))return;
+ let r=new FileReader();r.onload=()=>{try{let d=JSON.parse(r.result);
+ if(!d||!Array.isArray(d.members))throw 0;
+ DB=d;DB.meetings=DB.meetings||[];DB.payoutOrder=DB.payoutOrder||DB.members.map(m=>m.id);
+ DB.settings=Object.assign({chama:"",payType:"phone",payNumber:"",payAccount:"",contribution:500,interest:10,goal:0,nextMeeting:"",pin:"",premiumUntil:"",usedCodes:[],lastBackup:""},DB.settings||{});
+ save();alert('Restored '+DB.members.length+' members');show('home')}catch(x){alert('Bad backup file')}};
+ r.readAsText(f);
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+render();
